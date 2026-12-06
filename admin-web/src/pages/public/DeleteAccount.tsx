@@ -74,13 +74,14 @@ export function DeleteAccount() {
       <div className="mx-auto max-w-xl px-4 py-10 text-[15px] text-slate-700">
         <h1 className="text-2xl font-bold text-slate-900">Delete your Ghauri Town Services account</h1>
         <p className="mt-3">
-          You can also do this inside the app: <b>Profile → Delete account</b>. Read what happens in our{' '}
+          You can also do this inside the app: <b>More → Delete my account</b>. Read what happens in our{' '}
           <Link to="/privacy-policy" className="text-brand-600 underline">privacy policy</Link>.
         </p>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
           <li>Your sign-in is removed and upcoming bookings are cancelled.</li>
           <li>If you owe nothing, your name, phone, address and payment screenshots are erased. Notifications are deleted.</li>
-          <li>If money is still owed, the plant keeps your household record and balance until it is settled.</li>
+          <li>If money is still owed (or a tanker is on its way), the plant keeps your household record and balance
+            until it is settled. 30 days after that, your details are erased automatically.</li>
           <li>This cannot be undone. To use the app again you would register again.</li>
         </ul>
 
@@ -90,7 +91,7 @@ export function DeleteAccount() {
             <div>
               <h2 className="text-lg font-semibold text-emerald-700">Your account has been deleted.</h2>
               <p className="mt-2 text-sm">
-                {done === 'retained_dues' && 'Your sign-in was removed. Because a balance is still owed, the plant keeps your household record until it is settled.'}
+                {done === 'retained_dues' && 'Your sign-in was removed. Because money is still owed or a tanker is on its way, the plant keeps your household record until that is settled. It is erased automatically 30 days after.'}
                 {done === 'anonymised' && 'Your personal details were erased.'}
                 {done === 'removed_unapproved' && 'Your registration was removed completely.'}
                 {done === 'no_household' && 'Your sign-in was removed. No household was registered with this account.'}

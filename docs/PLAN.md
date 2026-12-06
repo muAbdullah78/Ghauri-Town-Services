@@ -12,7 +12,7 @@ When code and this document disagree, one of them is a bug — fix it, don't ign
 | **Resident Android app** | ~500–1000 households | Flutter (Dart) |
 | **Super admin web console** | Plant owner (`mandankhan0098@gmail.com`) | React + TypeScript + Vite + Tailwind |
 | **Backend** | Both of the above | Supabase (Postgres + Auth + Storage + Edge Functions + pg_cron) |
-| **Push notifications** | Residents | Firebase Cloud Messaging (existing Firebase project `ghauri-town-services`, Spark plan — FCM is free) |
+| **Push notifications** | Residents | Firebase Cloud Messaging (Firebase project `ghauri-town-services-516706`, Spark plan — FCM is free) |
 | **Web hosting** (console + privacy policy + account deletion page) | Everyone | Firebase Hosting (free on Spark) |
 
 Out of scope (locked, from the PRD): other services (electrician, plumber, …), real in-app money movement,
@@ -36,9 +36,9 @@ automatic WhatsApp sending (until a WhatsApp Business account exists), driver lo
 | D10 | **Two counters per day**: `booked_count` (active bookings, checked against capacity) and `last_queue_number` (only ever increases). Cancelled numbers are retired forever. Both updated under a row lock. | Prevents queue-number collisions after cancellations; makes double booking impossible. |
 | D11 | **Invoices are immutable data snapshots**; the PDF is rendered from the snapshot on the device / in the browser. | Saves free storage (1 GB), invoice can never change after generation. |
 | D12 | **Period lock.** Once a month is invoiced, entries in that month are never voided — a reversing adjustment is posted in the current month instead. | Invoices always match the ledger. |
-| D13 | **Account deletion is always possible** (in-app + web page, Play Store rule). If balance ≤ 0 → personal data anonymised. If dues are outstanding → the app login is deleted, but the household's name/phone/address and ledger are retained as a debt record (disclosed in the privacy policy). | Earlier advice to *block* deletion while owing money conflicts with Play policy. Retention for legitimate business purpose is allowed if disclosed. |
-| D14 | Payment screenshots are compressed on the phone (≈720 px JPEG, ≤ 300 KB) and kept in a **private** bucket; admin sees them through short-lived signed URLs. | Privacy (PRD risk) + free 1 GB storage lasts years. |
-| D15 | **Nightly encrypted database backup** via GitHub Actions. | Supabase free plan has no downloadable backups; this is a money ledger. |
+| D13 | **Account deletion is always possible** (in-app + web page, Play Store rule). If balance ≤ 0 → personal data anonymised. If dues are outstanding (or a tanker is on its way) → the app login is deleted, but the household's name/phone/address and ledger are retained as a debt record (disclosed in the privacy policy). A nightly job erases that record 30 days after it is settled (nothing owed, nothing open, no money or booking activity for 30 days). | Earlier advice to *block* deletion while owing money conflicts with Play policy. Retention for legitimate business purpose is allowed if disclosed. |
+| D14 | Payment screenshots are compressed on the phone (max 1280 × 2400 px, JPEG quality 70, ≤ 2 MB — the bucket limit) and kept in a **private** bucket; admin sees them through short-lived signed URLs. Deleted 90 days after review. | Privacy (PRD risk) + free 1 GB storage lasts years. |
+| D15 | ~~Nightly encrypted database backup via GitHub Actions.~~ **Not built** (kept in the backlog; only on request). | Supabase free plan has no downloadable backups; until then, download the CSV reports from the admin **Reports** page now and then. |
 | D16 | Android package name: **`com.ghauritown.services`** | Permanent once uploaded to Play. Change it now or never. |
 
 ### Review of the earlier (Antigravity) critique — what we kept, fixed or dropped
@@ -77,8 +77,9 @@ automatic WhatsApp sending (until a WhatsApp Business account exists), driver lo
                           ├─ HTTPS (JWT) ─ Supabase ┤
  Admin console (React) ───┘   Postgres RPCs        └── Storage (private payment proofs)
                               Row Level Security
-                              pg_cron (daily day-plans, monthly invoices)
-                              Edge Functions: push, delete-account
+                              pg_cron (daily day-plans, monthly invoices, push retry,
+                                       nightly maintenance, erase settled households)
+                              Edge Functions: push, delete-account, maintenance
 ```
 
 **Security model (PRD: "clients never write business data directly")**
@@ -89,7 +90,7 @@ automatic WhatsApp sending (until a WhatsApp Business account exists), driver lo
   is computed server-side.
 - Admin functions check the `admins` table on every call. Every admin mutation writes `audit_log`.
 - `audit_log` is append-only (trigger blocks UPDATE/DELETE, even for admins).
-- Service-role key and `FIREBASE_SERVICE_ACCOUNT_KEY` live only in Supabase secrets — never in the app,
+- The Supabase secret key (formerly the service-role key) and `FIREBASE_SERVICE_ACCOUNT_KEY` live only in Supabase secrets — never in the app,
   never in the web bundle, never in git.
 
 **Repository layout**
@@ -99,7 +100,7 @@ supabase/functions/    Edge functions (Deno/TypeScript)
 supabase/tests/        Database test suite (Node + vitest against a real Postgres)
 admin-web/             React admin console + public privacy / delete-account pages
 mobile/                Flutter resident app
-.github/workflows/     CI tests + nightly backup
+.github/workflows/     CI (database tests, admin build, edge functions, Android build)
 docs/                  This plan, setup guides, manual steps
 ```
 
@@ -163,7 +164,7 @@ All times are **Asia/Karachi** (UTC+5, no DST), computed on the server.
 - Balance > 0 = resident owes; < 0 = advance credit.
 
 ### 4.7 Monthly invoices
-- On the 1st of each month (01:00 PKT) an invoice is generated for the previous month for every household
+- On the 1st of each month (05:00 PKT, retried on the 2nd) an invoice is generated for the previous month for every household
   with activity or a non-zero balance. Admin can also generate for any *finished* month. Idempotent:
   one invoice per household per month; re-running skips existing ones.
 - Invoice = opening balance (before the month) + every posted entry in the month + closing balance (total due).
@@ -176,9 +177,10 @@ All times are **Asia/Karachi** (UTC+5, no DST), computed on the server.
 ### 4.9 Notifications (best effort)
 - Approval/rejection/suspension, booking confirmed/dispatched/delivered/cancelled, payment approved/rejected,
   invoice ready. Stored in an in-app notification list *and* pushed via FCM. Failures never block business actions.
+  In-app notifications are deleted after 180 days (nightly job).
 
 ### 4.10 Account deletion
-- In-app (Profile → Delete account) and web page (`/delete-account`). Future undispatched bookings are cancelled.
+- In-app (More → Delete my account) and web page (`/delete-account`). Future undispatched bookings are cancelled.
   See D13 for what is kept.
 
 ---
@@ -192,7 +194,7 @@ All times are **Asia/Karachi** (UTC+5, no DST), computed on the server.
 | 2 | Supabase project + Google OAuth + Firebase setup; deploy database | — | **You** (guided) |
 | 3 | Admin console: login, dashboard, residents, settings/phases, day planner, dispatch, claims, khata, invoices, reports, audit | M1, M3, M4 | Claude |
 | 4 | Flutter app: sign-in, registration, status, calendar/booking, my bookings, payment claims, khata, invoices/PDF, notifications, profile/delete | M1, M2, M5–M7 | Claude |
-| 5 | Edge functions (push, delete-account), cron jobs, nightly backup, privacy policy | — | Claude |
+| 5 | Edge functions (push, delete-account, maintenance), cron jobs, privacy policy | — | Claude |
 | 6 | Release signing key, internal test on your phone, end-to-end QA on real devices | — | **You** + Claude |
 | 7 | Play Console listing, Data safety, closed test **12 testers × 14 days**, production | M8 | **You** (guided) |
 
@@ -203,10 +205,10 @@ All times are **Asia/Karachi** (UTC+5, no DST), computed on the server.
 | Limit (Supabase free) | Our expected use |
 |---|---|
 | 500 MB database | ~50 MB/year (100 bookings/day + ledger) |
-| 1 GB storage | ~300 KB × ~1,500 screenshots/month ≈ 450 MB/month **at worst** → screenshots of approved claims older than 6 months are deleted (metadata kept); upgrade to Pro ($25/month) only when revenue justifies |
+| 1 GB storage | ~300 KB × ~1,500 screenshots/month ≈ 450 MB/month **at worst** → screenshots are deleted 90 days after the plant reviews them, unsent uploads after a day (metadata kept); upgrade to Pro ($25/month) only when revenue justifies |
 | 5 GB egress / month | Small JSON payloads; well within |
-| 500k edge function calls / month | Push notifications only, ~10k/month |
-| Pauses after 7 days with zero activity | Daily use + nightly backup keep it awake |
+| 500k edge function calls / month | Push notifications, nightly maintenance and account deletions, ~10k/month |
+| Pauses after 7 days with zero activity | Daily use keeps it awake; if it ever pauses, **Restore** it from the dashboard (free) |
 
 ---
 

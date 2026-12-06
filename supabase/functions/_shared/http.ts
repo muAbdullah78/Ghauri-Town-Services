@@ -31,7 +31,28 @@ export function requireEnv(name: string): string {
   return v;
 }
 
-/** The service-role key. Supabase provides SUPABASE_SERVICE_ROLE_KEY to every function automatically. */
-export function serviceKey(): string {
-  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? requireEnv('SUPABASE_SECRET_KEY');
+type EnvReader = (name: string) => string | undefined;
+
+/**
+ * The server key the functions use for the database, Storage and the Auth admin API (bypasses RLS).
+ *
+ * Supabase gives every function SUPABASE_SECRET_KEYS: a JSON object of the project's secret keys by name
+ * (the dashboard names the first one "default"). The legacy SUPABASE_SERVICE_ROLE_KEY is only a fallback:
+ * Supabase stops accepting the legacy keys at the end of 2026.
+ */
+export function serviceKey(env: EnvReader = (name) => Deno.env.get(name)): string {
+  const raw = env('SUPABASE_SECRET_KEYS');
+  if (raw) {
+    let keys: unknown = null;
+    try {
+      keys = JSON.parse(raw);
+    } catch {
+      console.warn('SUPABASE_SECRET_KEYS is not valid JSON; falling back to SUPABASE_SERVICE_ROLE_KEY');
+    }
+    const key = keys !== null && typeof keys === 'object' ? (keys as Record<string, unknown>)['default'] : undefined;
+    if (typeof key === 'string' && key.length > 0) return key;
+  }
+  const legacy = env('SUPABASE_SERVICE_ROLE_KEY');
+  if (legacy) return legacy;
+  throw new Error('Missing environment variable SUPABASE_SECRET_KEYS (or the legacy SUPABASE_SERVICE_ROLE_KEY)');
 }

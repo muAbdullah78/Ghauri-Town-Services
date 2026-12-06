@@ -4,8 +4,8 @@ Do the steps in order. Each step says where to click and what to type. After a *
 me what it asks for, if anything.
 
 > **Never send me (or paste anywhere public):** the Supabase `secret` / `service_role` key, the database
-> password, the Google OAuth **client secret**, the Firebase service-account JSON file, your keystore or
-> its passwords. They go only into the dashboards named below or stay on your laptop. If one ever leaks,
+> password, the Google OAuth **client secret**, the Firebase service-account JSON file, the push secret
+> from B5, your keystore or its passwords. They go only into the dashboards named below or stay on your laptop. If one ever leaks,
 > tell me and we rotate it.
 
 Words used below:
@@ -60,19 +60,15 @@ Xcode warnings don't matter.)
 6. Get the code:
 
 ```bash
-git clone https://github.com/khanahmad92435-afk/ghauri-town-services.git
+git clone https://github.com/muAbdullah78/Ghauri-Town-Services.git
 ```
 
 ```bash
-cd ghauri-town-services
-```
-
-```bash
-git checkout claude/nifty-hypatia-nmdkxn
+cd Ghauri-Town-Services
 ```
 
 Open this folder in VS Code (**File → Open Folder**). All later commands run from this folder unless a
-step says `cd` somewhere else.
+step says `cd` somewhere else. To get later code updates, run `git pull` in this folder.
 
 ### B1. Put the database into Supabase
 
@@ -95,7 +91,8 @@ npx supabase link --project-ref <ref>
 npx supabase db push
 ```
 
-   It lists 8 migrations and asks to confirm. Type `Y`. It should end with `Finished supabase db push`.
+   It lists 11 migrations and asks to confirm. Type `Y`. It should end with `Finished supabase db push`.
+   (If you pushed earlier, it lists only the new ones. Run it again after every code update; see C6.)
 
 4. Check: Supabase dashboard → **Table Editor** shows tables such as `households`, `bookings` and
    `ledger_entries`. **Database → Extensions** shows **pg_cron** and **pg_net** enabled.
@@ -200,7 +197,7 @@ mkdir "$env:USERPROFILE\.android" -Force
    - **Redirect URLs**: add `<site>/**` and `http://localhost:5173/**`.
 3. **Authentication → Sign In / Providers**: turn **off** email sign-up and every provider except Google.
 
-### B5. Push notifications: secrets
+### B5. Push notifications: secrets and server functions
 
 1. Make a random push secret on your laptop. This prints a 64-character string:
 
@@ -213,6 +210,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    - `FIREBASE_SERVICE_ACCOUNT_KEY` = open the service-account `.json` from B2.5 in VS Code, select all and
      copy, then paste the **whole** content as the value.
    After saving, delete the `.json` file from Downloads (Firebase can make a new one any time).
+   - On the same page, check that the list also shows **`SUPABASE_SECRET_KEYS`** (Supabase adds it by
+     itself; the functions use it). If it is missing: **Project Settings → API Keys → Publishable and secret
+     API keys** tab → **Create new API keys**, then come back and reload. (The older `service_role` key
+     stops working at the end of 2026; the functions only fall back to it until then.)
 3. Supabase dashboard → **SQL Editor → New query**. Paste this, replacing `<ref>` and `PASTE-THE-SAME-64-CHARS`
    with the same string from step 1, then **Run**:
 
@@ -221,23 +222,59 @@ select vault.create_secret('https://<ref>.supabase.co/functions/v1', 'gts_functi
 select vault.create_secret('PASTE-THE-SAME-64-CHARS', 'gts_push_secret');
 ```
 
-4. Deploy the three server functions:
+   It shows two rows with long IDs. Then remove the secret from the editor: select all the text and delete
+   it. If the query also appears in the list of saved queries on the left, open its **⋯** menu → **Delete**.
+
+4. Deploy the three server functions (`--use-api` builds them on Supabase's side, so Docker is not needed):
 
 ```bash
-npx supabase functions deploy push
+npx supabase functions deploy push --use-api
 ```
 
 ```bash
-npx supabase functions deploy delete-account
+npx supabase functions deploy delete-account --use-api
 ```
 
 ```bash
-npx supabase functions deploy maintenance
+npx supabase functions deploy maintenance --use-api
 ```
+
+   Each one ends with `Deployed Functions on project <ref>: ...`.
 
    `maintenance` runs by itself every night (about 3:15 AM Pakistan time). It deletes payment screenshots 90
-   days after you have reviewed them, and uploads that were never sent, so the free 1 GB storage does not fill
-   up. This matches what the privacy policy promises, so do not skip it.
+   days after you have reviewed them, uploads that were never sent, and the screenshots of deleted
+   households, so the free 1 GB storage does not fill up. This matches what the privacy policy promises, so
+   do not skip it.
+
+5. Check that everything is wired up. Supabase → **SQL Editor → New query**, paste and **Run** each one:
+
+```sql
+select name from vault.decrypted_secrets where name like 'gts_%' order by name;
+```
+
+   Two rows: `gts_functions_url` and `gts_push_secret`.
+
+```sql
+select jobname, schedule from cron.job order by jobname;
+```
+
+   Six rows: `gts-ensure-day-plans`, `gts-erase-settled`, `gts-maintenance`, `gts-monthly-invoices`,
+   `gts-old-notifications`, `gts-push-sweep`.
+
+```sql
+select private.kick_function('maintenance');
+```
+
+   This wakes the `maintenance` function once. Wait 10 seconds, then run:
+
+```sql
+select status_code, content from net._http_response order by created desc limit 1;
+```
+
+   It must show `200` and `{"removed":0}` (or a higher number). That proves the address, the push secret and
+   the server key all work. If you see `403`, the push secret in Vault (step 3) is not the same as
+   `PUSH_WEBHOOK_SECRET` (step 2). If you see `500` or nothing, open **Edge Functions → maintenance → Logs**
+   and send me the error lines (they never contain your secrets).
 
 ### B6. Build and publish the admin console and public pages
 
@@ -340,22 +377,23 @@ The upload key proves future updates come from you. **If you lose it you have to
 which takes days.** Back up the `.jks` file and its password in two places (for example a password manager
 and a USB drive).
 
-1. In the terminal (one line). It asks for a password (choose a strong one and save it) and your name. Use the
-   same password when it asks for the key password.
+1. In the VS Code terminal (PowerShell; one line). It uses the `keytool` that comes with Android Studio. It
+   asks for a password (choose a strong one and save it) and your name. Use the same password when it asks
+   for the key password.
 
    Windows:
 
 ```bash
-keytool -genkey -v -keystore %USERPROFILE%\gts-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+& "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -v -keystore "$env:USERPROFILE\gts-upload.jks" -keyalg RSA -keysize 2048 -validity 10000 -alias upload
 ```
 
    macOS / Linux:
 
 ```bash
-keytool -genkey -v -keystore ~/gts-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+keytool -genkeypair -v -keystore ~/gts-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
 ```
 
-   (If `keytool` isn't found, use Android Studio's copy: `"C:\Program Files\Android\Android Studio\jbr\bin\keytool"`.)
+   It ends with `Storing C:\Users\<you>\gts-upload.jks`. That is the file to back up.
 
 2. Create `mobile/android/key.properties` (git ignores it) with four lines. Use your own password and path.
    On Windows write the path with forward slashes, like `C:/Users/you/gts-upload.jks`.
@@ -370,8 +408,10 @@ storeFile=C:/Users/you/gts-upload.jks
 3. Print the upload key's SHA-1 (copy the `SHA1:` line):
 
 ```bash
-keytool -list -v -keystore %USERPROFILE%\gts-upload.jks -alias upload
+& "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -list -v -keystore "$env:USERPROFILE\gts-upload.jks" -alias upload
 ```
+
+   (macOS / Linux: `keytool -list -v -keystore ~/gts-upload.jks -alias upload`.)
 
 4. Google Cloud → **Credentials → Create credentials → OAuth client ID → Android**: package
    `com.ghauritown.services`, this SHA-1. Name it `Android upload`.
@@ -419,8 +459,9 @@ the DEBUG key", `key.properties` wasn't found: fix C1.2 first.
    - **Health**: none.
    - **Data safety**, answer exactly:
      - Collects data: **Yes**. Encrypted in transit: **Yes**. Users can request deletion: **Yes**.
-     - **Personal info**: *Name*, *Email address*, *Phone number*, *Address*: collected, not shared,
-       required. Purpose: **App functionality**, **Account management**.
+     - **Personal info**: *Name*, *Email address*, *User IDs* (the Google account ID used to sign in),
+       *Phone number*, *Address*: collected, not shared, required. Purpose: **App functionality**,
+       **Account management**.
      - **Photos**: payment screenshots, collected, not shared, optional. Purpose: **App functionality**.
        (The app uses Android's photo picker, so it never asks for permission to read your photos.)
      - **Financial info → Purchase history** (bookings and khata): collected, not shared, required. Purpose:
@@ -473,5 +514,6 @@ the DEBUG key", `key.properties` wasn't found: fix C1.2 first.
 1. Raise `version:` in `mobile/pubspec.yaml` (for example `1.0.1+5`).
 2. `flutter build appbundle --release --dart-define-from-file=app_config.json`
 3. Play Console → **Production → Create new release** → upload → roll out.
-4. Database changes: `npx supabase db push`. Admin console changes: `npm run build` then
-   `npx firebase-tools deploy --only hosting` in `admin-web`.
+4. First `git pull` in the project folder. Database changes: `npx supabase db push`. Server function changes:
+   `npx supabase functions deploy <name> --use-api` (for example `push`). Admin console and public page
+   changes: `npm run build` then `npx firebase-tools deploy --only hosting` in `admin-web`.

@@ -104,8 +104,8 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
       final outcome = await s.api.deleteAccount();
       if (!mounted) return;
       final message = switch (outcome) {
-        'retained_dues' => 'Your app account has been deleted. Because there is an unpaid balance, the plant keeps your '
-            'name, number and khata only until it is settled.',
+        'retained_dues' => 'Your app account has been deleted. Because money is still owed or a tanker is on its way, the '
+            'plant keeps your name, number and khata until that is settled. They are erased automatically 30 days after.',
         _ => 'Your account and personal details have been deleted.',
       };
       await showDialog<void>(
@@ -146,7 +146,8 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
             color: Colors.orange,
             icon: Icons.warning_amber,
             text: 'You owe ${money(balance)}. Until this is paid the plant keeps your name, number, address, khata and '
-                'payment records, as explained in the privacy policy. Only your app login is removed.',
+                'payment records, as explained in the privacy policy. Only your app login is removed. 30 days after '
+                'it is paid, your details are erased automatically.',
           )
         else
           const Banner2(

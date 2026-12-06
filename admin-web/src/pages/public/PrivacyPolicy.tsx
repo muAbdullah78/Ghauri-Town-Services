@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 
-const UPDATED = '4 December 2026';
+const UPDATED = '6 December 2026';
 const CONTACT_EMAIL = 'mandankhan0098@gmail.com';
 
 /** Public privacy policy (required by Google Play). Keep in sync with the Play Console Data safety form. */
@@ -45,10 +45,10 @@ export function PrivacyPolicy() {
         <h2>How long we keep it</h2>
         <ul>
           <li>Account and booking records are kept while your account is active.</li>
-          <li>Financial records (charges, payments, invoices) are kept as long as needed for the plant's accounts, including after account deletion if money is still owed.</li>
+          <li>Financial records (charges, payments, invoices) are kept as long as needed for the plant's accounts. After your details are erased they are kept only as anonymous totals.</li>
           <li>Payment screenshots are deleted automatically 90 days after the plant has checked them (the payment itself stays in your khata). Screenshots you upload but never send are deleted within a day.</li>
           <li>In-app notifications are deleted after 180 days.</li>
-          <li>When you delete your account, your screenshots are deleted straight away unless they relate to an unpaid balance.</li>
+          <li>When you delete your account, your screenshots are deleted straight away. If money was still owed, they are deleted within a day of your details being erased (see below).</li>
         </ul>
 
         <h2>Deleting your account</h2>
@@ -59,7 +59,7 @@ export function PrivacyPolicy() {
         <ul>
           <li>Your sign-in is removed and upcoming bookings are cancelled.</li>
           <li>If you owe nothing, your name, phone number and address are erased and your records are kept only as anonymous totals.</li>
-          <li>If money is still owed, the plant keeps your household and account record until it is settled, but you can no longer sign in.</li>
+          <li>If money is still owed (or a tanker is on its way to you), the plant keeps your household and account record until it is settled, but you can no longer sign in. Once nothing is owed and there has been no delivery or payment for 30 days, your name, phone number, address and payment screenshots are erased automatically.</li>
           <li>If your registration was never approved, everything is removed.</li>
         </ul>
 
