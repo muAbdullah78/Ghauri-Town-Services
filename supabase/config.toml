@@ -1,0 +1,16 @@
+# Supabase CLI configuration (used by `supabase functions deploy` and `supabase db push`).
+project_id = "ghauri-town-services"
+
+# All functions authenticate requests themselves (maintenance works like push):
+#  - push: shared secret header sent by the database (pg_net); never called by users
+#  - delete-account: verifies the caller's access token with supabase.auth.getUser()
+# Gateway JWT checks are off so the functions also work with Supabase's newer signing keys.
+[functions.push]
+verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = false
+
+# maintenance: daily screenshot clean-up, called by pg_cron with the same shared header as push.
+[functions.maintenance]
+verify_jwt = false

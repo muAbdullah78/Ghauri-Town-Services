@@ -1,0 +1,26 @@
+# dependencies / build output
+node_modules/
+dist/
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+coverage/
+
+# secrets - NEVER commit these
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+key.properties
+google-services.json
+service-account*.json
+*firebase-adminsdk*.json
+supabase/.temp/
+supabase/.branches/
+
+# editors / OS
+.DS_Store
+.idea/
+*.log
